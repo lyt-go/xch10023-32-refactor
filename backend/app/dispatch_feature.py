@@ -10,12 +10,15 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from app.services import service_for
+
 router = APIRouter(prefix="/api/dispatch", tags=["投递"])
 
 
 class Delivery(BaseModel):
     reference: str = Field(min_length=1, max_length=100, pattern=r"\S")
     message: str = Field(min_length=1, max_length=2000, pattern=r"\S")
+    source: str | None = Field(default=None, min_length=1, max_length=200, pattern=r"\S")
 
 
 class Lease(BaseModel):
@@ -62,6 +65,8 @@ def public(row):
 
 @router.post("/jobs")
 def enqueue(item: Delivery):
+    # 送投递前核对来源身份：若该编号已形成接入决定，只接受获准的来源域。
+    _require_admitted_source(item.reference, item.source)
     with database() as conn:
         conn.execute(
             "INSERT INTO deliveries(reference,message) VALUES (?,?) ON CONFLICT(reference) DO NOTHING",
@@ -73,6 +78,19 @@ def enqueue(item: Delivery):
         if row["message"] != item.message:
             raise HTTPException(409, "该业务编号已用于另一条消息")
         return public(row)
+
+
+def _require_admitted_source(reference: str, source: str | None) -> None:
+    """仅当该申请号已在发送方形成初次接入时核验来源身份；原有投递不受影响。"""
+    service = service_for("producer")
+    if service is None:
+        return
+    holder = service.holder_for(reference)
+    if holder is None:
+        return
+    admission = service.admit_source(reference, source or "")
+    if not admission["ok"]:
+        raise HTTPException(409, admission["message"])
 
 
 @router.get("/jobs")

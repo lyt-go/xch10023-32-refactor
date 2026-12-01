@@ -1,5 +1,7 @@
-"""Typed intake endpoints used by dispatch clients; OpenAPI includes each module's fields."""
+"""Typed intake endpoints used by dispatch clients; OpenAPI includes each module's fields.
 
+本入口与旧资源入口共享服务层的接入登记决定；缺字段反馈保持 422 + ``detail.missing``。
+"""
 from fastapi import APIRouter, HTTPException
 from app.intake_fields import PAYLOADS
 from app.schemas import ActionResult
@@ -12,12 +14,16 @@ def register(module, model):
     service = service_for(module)
 
     def register_entry(payload: model):
-        entry, missing = service.create_entry(
-            payload.model_dump(by_alias=True, exclude_none=True)
+        values = payload.model_dump(by_alias=True, exclude_none=True)
+        registration = service.create_registration(
+            values, service.application_claim(values), continue_claim=True)
+        if registration.missing:
+            raise HTTPException(422, detail={"missing": registration.missing})
+        return ActionResult(
+            ok=registration.ok,
+            message=service.registration_message(registration),
+            entry=registration.entry,
         )
-        if missing:
-            raise HTTPException(422, detail={"missing": missing})
-        return ActionResult(ok=True, message=f"{service.ENTITY}已登记", entry=entry)
 
     router.add_api_route(
         "/" + module,

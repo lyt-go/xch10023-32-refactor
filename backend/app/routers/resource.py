@@ -85,10 +85,18 @@ def get_entry(module: str, entry_id: int) -> dict[str, Any]:
 @router.post("/{module}", response_model=ActionResult)
 def create_entry(module: str, payload: EntryPayload) -> ActionResult:
     service = require_service(module)
-    entry, missing = service.create_entry(payload.values)
-    if missing:
-        return ActionResult(ok=False, message=f"缺少必填字段：{'、'.join(missing)}")
-    return ActionResult(ok=True, message=f"{service.ENTITY}已登记", entry=entry)
+    values = payload.values or {}
+    # 携带申请号时与类型登记入口共用受理决定；旧入口不自动续办，避免擦除来源映射。
+    registration = service.create_registration(
+        values, service.application_claim(values), continue_claim=False)
+    if registration.missing:
+        return ActionResult(
+            ok=False, message=f"缺少必填字段：{'、'.join(registration.missing)}")
+    return ActionResult(
+        ok=registration.ok,
+        message=service.registration_message(registration),
+        entry=registration.entry,
+    )
 
 
 @router.post("/{module}/{entry_id}/actions", response_model=ActionResult)

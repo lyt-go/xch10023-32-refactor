@@ -3,6 +3,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class Intake(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+    # 申请号把两处入口的资料串成同笔申请；此前未提供时保持原有登记行为。
+    claim_no: str | None = Field(
+        alias='申请号',
+        default=None,
+    )
 
 
 class EndpointInput(Intake):
